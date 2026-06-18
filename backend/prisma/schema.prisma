@@ -1,0 +1,216 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id                    String    @id @default(uuid())
+  email                 String    @unique
+  passwordHash          String
+  username              String    @unique
+  name                  String?
+  bio                   String?
+  avatar                String?
+  verified              Boolean   @default(false)
+  ageVerifiedAt         DateTime?
+  selfieApproved        Boolean   @default(false)
+  idVerificationHash    String?   // sha256 of ID for 2257 compliance
+  smsVerified           Boolean   @default(false)
+  phoneNumber           String?   @unique
+  stripeCustomerId      String?
+  stripeConnectId       String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  posts                 Post[]
+  likes                 Like[]
+  comments              Comment[]
+  reactions             EmojiReaction[]
+  
+  subscriptionsSent     Subscription[] @relation("subscriber")
+  subscriptionsReceived  Subscription[] @relation("creator")
+  
+  bountiesCreated       Bounty[]       @relation("bountyCreator")
+  bountiesWon           Bounty[]       @relation("bountyWinner")
+  
+  dmsSent               DirectMessage[] @relation("sender")
+  dmsReceived           DirectMessage[] @relation("receiver")
+  
+  callsInitiated        VoiceVideoCall[] @relation("caller")
+  callsReceived         VoiceVideoCall[] @relation("receiver")
+  
+  reportsCreated        Report[]       @relation("reporter")
+  emojiPurchases        PremiumEmojiPurchase[]
+  bans                  Ban?
+}
+
+model Post {
+  id            String          @id @default(uuid())
+  userId        String
+  content       String?
+  mediaUrls     String[]        // Array of URLs (images/videos)
+  viewsCount    Int             @default(0)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  // Relations
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes         Like[]
+  comments      Comment[]
+  reactions     EmojiReaction[]
+}
+
+model Like {
+  id        String   @id @default(uuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  userId    String
+  postId    String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+}
+
+model EmojiReaction {
+  id        String   @id @default(uuid())
+  userId    String
+  postId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId, emoji])
+}
+
+model Subscription {
+  id                    String   @id @default(uuid())
+  subscriberId          String
+  creatorId             String
+  status                String   // "active", "canceled", "expired"
+  stripeSubscriptionId  String?  @unique
+  pricePaid             Float
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  subscriber            User     @relation("subscriber", fields: [subscriberId], references: [id], onDelete: Cascade)
+  creator               User     @relation("creator", fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriberId, creatorId])
+}
+
+model Bounty {
+  id            String   @id @default(uuid())
+  creatorId     String   // Brand/Business
+  title         String
+  description   String
+  rewardAmount  Float
+  escrowStatus  String   // "pending", "held", "released", "refunded"
+  winnerId      String?  // Creator who completed bounty
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  creator       User     @relation("bountyCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  winner        User?    @relation("bountyWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+}
+
+model DirectMessage {
+  id                    String   @id @default(uuid())
+  senderId              String
+  receiverId            String
+  content               String?
+  mediaUrl              String?
+  tipAmount             Float    @default(0.0)
+  stripePaymentIntentId String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  sender                User     @relation("sender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver              User     @relation("receiver", fields: [receiverId], references: [id], onDelete: Cascade)
+}
+
+model VoiceVideoCall {
+  id         String   @id @default(uuid())
+  callerId   String
+  receiverId String
+  status     String   // "initiated", "connected", "ended", "missed"
+  duration   Int      @default(0) // duration in seconds
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  caller     User     @relation("caller", fields: [callerId], references: [id], onDelete: Cascade)
+  receiver   User     @relation("receiver", fields: [receiverId], references: [id], onDelete: Cascade)
+}
+
+model PremiumEmojiPack {
+  id          String   @id @default(uuid())
+  title       String
+  price       Float
+  emojiList   String[]
+  createdAt   DateTime @default(now())
+
+  purchases   PremiumEmojiPurchase[]
+}
+
+model PremiumEmojiPurchase {
+  id          String   @id @default(uuid())
+  userId      String
+  packId      String
+  createdAt   DateTime @default(now())
+
+  // Relations
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pack        PremiumEmojiPack @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, packId])
+}
+
+model Report {
+  id           String   @id @default(uuid())
+  reporterId   String
+  targetType   String   // "post", "comment", "user", "dm"
+  targetId     String
+  reason       String
+  status       String   // "pending", "investigated", "actioned", "dismissed"
+  actionTaken  String   // "none", "warn", "delete", "ban"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  reporter     User     @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+}
+
+model Ban {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  reason    String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
